@@ -3,13 +3,21 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "==> 1. Checking 8GB swap..."
-if [[ -z "$(swapon --show --noheadings)" && ! -f /swapfile ]]; then
-  sudo fallocate -l 8G /swapfile
-  sudo chmod 600 /swapfile
-  sudo mkswap /swapfile
+echo "==> 1. Ensuring at least 8GB swap..."
+SWAP_MB=$(free -m | awk "/^Swap:/ {print \$2}")
+if [[ "${SWAP_MB:-0}" -lt 7500 ]]; then
+  sudo swapoff -a || true
+  sudo rm -f /swapfile
+  sudo sed -i "\|^/swapfile |d" /etc/fstab
+  if [[ "$(findmnt -no FSTYPE /)" == "btrfs" ]]; then
+    sudo btrfs filesystem mkswapfile --size 8G --uuid clear /swapfile
+  else
+    sudo dd if=/dev/zero of=/swapfile bs=1M count=8192 status=progress
+    sudo chmod 600 /swapfile
+    sudo mkswap /swapfile
+  fi
   sudo swapon /swapfile
-  grep -q "^/swapfile " /etc/fstab || echo "/swapfile none swap defaults 0 0" | sudo tee -a /etc/fstab >/dev/null
+  echo "/swapfile none swap defaults 0 0" | sudo tee -a /etc/fstab >/dev/null
 fi
 
 echo "==> 2. Installing git, base-devel, yay, and AUR packages..."
